@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#312E81"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#g)"/>
+  <circle cx="560" cy="60" r="110" fill="#ffffff" fill-opacity="0.06"/>
+  <circle cx="590" cy="300" r="140" fill="#ffffff" fill-opacity="0.05"/>
+  <rect x="36" y="36" width="568" height="288" rx="12" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5"/>
+  <rect x="52" y="58" width="220" height="28" rx="4" fill="#E0E7FF" fill-opacity="0.95"/>
+  <text x="64" y="77" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#312E81">ARTIFICIAL INTELLIGENCE</text>
+  <text x="52" y="155" font-family="Inter, Arial, sans-serif" font-size="30" font-weight="700" fill="#FFFFFF">Prompt Engineering for</text>
+  <text x="52" y="196" font-family="Inter, Arial, sans-serif" font-size="28" font-weight="600" fill="#E2E8F0">Enterprise Teams</text>
+  <rect x="52" y="268" width="110" height="28" rx="4" fill="#FFFFFF" fill-opacity="0.16"/>
+  <text x="66" y="287" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="600" fill="#FFFFFF">Beginner</text>
+  <text x="588" y="287" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" fill-opacity="0.88">VertexLearn</text>
+</svg>

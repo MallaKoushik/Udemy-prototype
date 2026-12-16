@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand-primary: #562bd7;
+  --brand-primary-hover: #4620b8;
+  --brand-light: #f1eaff;
+  --brand-soft: #eee7fe;
+  --brand-plum: #24134d;
+  --ink-primary: #191631;
+  --ink-secondary: #625e77;
+  --surface-canvas: #f9f9fc;
+  --border-subtle: #e6e2ee;
+}
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #f9f9fc;
+    color: #191631;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
