@@ -20,7 +20,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { api, getErrorMessage, resolveMediaUrl } from "@/lib/api";
+import { api, getErrorMessage, resolveMediaUrl, uploadMediaAsset } from "@/lib/api";
 import { usePlatform } from "@/context/PlatformContext";
 import { useToast } from "@/components/ui/ToastProvider";
 import { Category, Course, CourseSection, Lesson } from "@/types";
@@ -378,13 +378,9 @@ export const AdminCourseWizardPage: React.FC = () => {
   };
 
   const handleUploadAsset = async (file: File, type: "image" | "video" | "pdf", onUrl: (url: string) => void) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("file_type", type);
-    fd.append("title", file.name);
     try {
-      const res = await api.post("/admin/media/", fd, { headers: { "Content-Type": "multipart/form-data" } });
-      onUrl(res.data.file_url);
+      const uploaded = await uploadMediaAsset(file, { fileType: type });
+      onUrl(uploaded.file_url);
       queryClient.invalidateQueries({ queryKey: ["admin-media-all"] });
       toast({ title: "Uploaded", description: file.name, type: "success" });
     } catch (err) {
@@ -1125,7 +1121,7 @@ export const AdminMediaLibraryPage: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState("");
   const [q, setQ] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
-  const [previewAsset, setPreviewAsset] = useState<{ title: string; file_url: string; file_type: string } | null>(null);
+  const [previewAsset, setPreviewAsset] = useState<{ title: string; file_url: string; access_url?: string; file_type: string } | null>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -1140,17 +1136,9 @@ export const AdminMediaLibraryPage: React.FC = () => {
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("title", file.name);
     setProgress(10);
     try {
-      await api.post("/admin/media/", fd, {
-        headers: { "Content-Type": "multipart/form-data" },
-        onUploadProgress: (ev) => {
-          if (ev.total) setProgress(Math.round((ev.loaded / ev.total) * 100));
-        },
-      });
+      await uploadMediaAsset(file, { onProgress: (pct) => setProgress(pct) });
       queryClient.invalidateQueries({ queryKey: ["admin-media"] });
       toast({ title: "Media uploaded", description: file.name, type: "success" });
     } catch (err) {
@@ -1198,7 +1186,7 @@ export const AdminMediaLibraryPage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {assets.map((a: { id: number; title: string; file_url: string; file_type: string; file_size: number }) => (
+        {assets.map((a: { id: number; title: string; file_url: string; access_url?: string; file_type: string; file_size: number }) => (
           <div key={a.id} className="rounded-[12px] border border-[#e6e2ee] bg-white p-5 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-3 min-w-0">
@@ -1225,7 +1213,7 @@ export const AdminMediaLibraryPage: React.FC = () => {
               <Button size="sm" variant="outline" className="flex-1" onClick={() => setPreviewAsset(a)}>
                 <Eye className="h-3.5 w-3.5" /> Preview
               </Button>
-              <a href={resolveMediaUrl(a.file_url)} target="_blank" rel="noreferrer" className="flex-1">
+              <a href={resolveMediaUrl(a.access_url || a.file_url)} target="_blank" rel="noreferrer" className="flex-1">
                 <Button size="sm" variant="secondary" className="w-full">Open URL</Button>
               </a>
             </div>
@@ -1235,13 +1223,13 @@ export const AdminMediaLibraryPage: React.FC = () => {
 
       <Modal open={!!previewAsset} onClose={() => setPreviewAsset(null)} title={previewAsset?.title || "Media Preview"} maxWidth="max-w-2xl">
         {previewAsset?.file_type === "video" ? (
-          <video src={resolveMediaUrl(previewAsset.file_url)} controls className="w-full rounded-[10px] bg-[#24134d] aspect-video" />
+          <video src={resolveMediaUrl(previewAsset.access_url || previewAsset.file_url)} controls className="w-full rounded-[10px] bg-[#24134d] aspect-video" />
         ) : previewAsset?.file_type === "image" ? (
-          <img src={resolveMediaUrl(previewAsset.file_url)} alt={previewAsset.title} className="w-full rounded-[10px] max-h-96 object-contain" />
+          <img src={resolveMediaUrl(previewAsset.access_url || previewAsset.file_url)} alt={previewAsset.title} className="w-full rounded-[10px] max-h-96 object-contain" />
         ) : (
           <div className="p-6 text-center space-y-3">
             <FileText className="h-10 w-10 text-[#562bd7] mx-auto" />
-            <a href={resolveMediaUrl(previewAsset?.file_url)} target="_blank" rel="noreferrer">
+            <a href={resolveMediaUrl(previewAsset?.access_url || previewAsset?.file_url)} target="_blank" rel="noreferrer">
               <Button>Download / View Document</Button>
             </a>
           </div>

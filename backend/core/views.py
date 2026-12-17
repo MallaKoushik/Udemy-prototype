@@ -13,27 +13,37 @@ from rest_framework.response import Response
 
 
 class HealthCheckView(views.APIView):
-    """Render health check endpoint verifying web process and database connectivity."""
+    """Health check endpoint verifying live database and configured storage connectivity."""
 
     permission_classes = [AllowAny]
 
     def get(self, request):
+        db_ok = False
+        db_engine = "unknown"
         try:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT 1")
                 cursor.fetchone()
             db_ok = True
+            db_engine = connection.vendor
         except Exception:
             db_ok = False
 
+        storage_health = get_storage_service().check_health()
+        storage_ok = storage_health.get("status") == "ok"
+        all_ok = db_ok and (storage_ok or settings.DEBUG)
+
         payload = {
-            "status": "ok" if db_ok else "degraded",
-            "database": connection.vendor if db_ok else "unreachable",
-            "storage": getattr(settings, "STORAGE_PROVIDER", "local"),
+            "status": "ok" if all_ok else "degraded",
+            "database": {
+                "engine": db_engine,
+                "status": "connected" if db_ok else "unreachable",
+            },
+            "storage": storage_health,
             "payment_gateway": getattr(settings, "PAYMENT_GATEWAY_PROVIDER", "simulated"),
             "demo_mode": settings.DEMO_MODE,
         }
-        return Response(payload, status=status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response(payload, status=status.HTTP_200_OK if all_ok else status.HTTP_503_SERVICE_UNAVAILABLE)
 
 from core.models import (
     AuditLog,
@@ -57,7 +67,7 @@ from core.serializers import (
     SupportTicketSerializer,
 )
 from core.utils import create_notification, record_audit_log
-from services.storage import get_storage_service
+from services.storage import StorageBackendError, StorageValidationError, get_storage_service
 from users.models import User
 
 
@@ -300,7 +310,16 @@ class MediaAssetViewSet(viewsets.ModelViewSet):
             MediaAsset.TYPE_PDF: "resources",
             MediaAsset.TYPE_DOCUMENT: "uploads",
         }
-        saved = get_storage_service().save_file(file_obj, folder=folder_map.get(file_type, "uploads"))
+        folder = request.data.get("folder") or folder_map.get(file_type, "uploads")
+        if folder not in ("thumbnails", "previews", "platform", "videos", "resources", "uploads", "assignments", "avatars", "certificates"):
+            folder = folder_map.get(file_type, "uploads")
+
+        try:
+            saved = get_storage_service().save_file(file_obj, folder=folder)
+        except StorageValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except StorageBackendError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
         asset = MediaAsset.objects.create(
             title=request.data.get("title") or file_obj.name,
@@ -314,15 +333,72 @@ class MediaAssetViewSet(viewsets.ModelViewSet):
         record_audit_log(request.user, "MEDIA_UPLOADED", "MediaAsset", asset.id, asset.title, request=request)
         return Response(MediaAssetSerializer(asset).data, status=status.HTTP_201_CREATED)
 
+    @action(detail=False, methods=["post"], url_path="direct-upload-init")
+    def direct_upload_init(self, request):
+        filename = (request.data.get("filename") or "").strip()
+        if not filename:
+            return Response({"detail": "filename is required."}, status=status.HTTP_400_BAD_REQUEST)
+        file_type = request.data.get("file_type") or MediaAsset.TYPE_VIDEO
+        folder_map = {
+            MediaAsset.TYPE_VIDEO: "videos",
+            MediaAsset.TYPE_IMAGE: "thumbnails",
+            MediaAsset.TYPE_PDF: "resources",
+            MediaAsset.TYPE_DOCUMENT: "uploads",
+        }
+        folder = request.data.get("folder") or folder_map.get(file_type, "uploads")
+        content_type = request.data.get("content_type") or ""
+        file_size = int(request.data.get("file_size") or 0)
+        try:
+            result = get_storage_service().create_signed_upload_url(
+                filename=filename,
+                folder=folder,
+                content_type=content_type,
+                file_size=file_size,
+            )
+            return Response(result)
+        except StorageValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except StorageBackendError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    @action(detail=False, methods=["post"], url_path="direct-upload-complete")
+    def direct_upload_complete(self, request):
+        file_url = (request.data.get("file_url") or "").strip()
+        title = (request.data.get("title") or "").strip()
+        if not file_url or not title:
+            return Response({"detail": "file_url and title are required."}, status=status.HTTP_400_BAD_REQUEST)
+        asset = MediaAsset.objects.create(
+            title=title,
+            file_url=file_url,
+            file_type=request.data.get("file_type") or MediaAsset.TYPE_VIDEO,
+            mime_type=request.data.get("mime_type") or "",
+            file_size=int(request.data.get("file_size") or 0),
+            duration_seconds=int(request.data.get("duration_seconds") or 0),
+            uploaded_by=request.user,
+        )
+        record_audit_log(request.user, "MEDIA_UPLOADED", "MediaAsset", asset.id, asset.title, request=request)
+        return Response(MediaAssetSerializer(asset).data, status=status.HTTP_201_CREATED)
+
     @action(detail=True, methods=["post"])
     def replace(self, request, pk=None):
         asset = self.get_object()
         file_obj = request.FILES.get("file")
         if not file_obj:
             return Response({"detail": "Replacement file is required."}, status=status.HTTP_400_BAD_REQUEST)
+        folder_map = {
+            MediaAsset.TYPE_VIDEO: "videos",
+            MediaAsset.TYPE_IMAGE: "thumbnails",
+            MediaAsset.TYPE_PDF: "resources",
+            MediaAsset.TYPE_DOCUMENT: "uploads",
+        }
         storage = get_storage_service()
+        try:
+            saved = storage.save_file(file_obj, folder=folder_map.get(asset.file_type, "uploads"))
+        except StorageValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except StorageBackendError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         storage.delete_file(asset.file_url)
-        saved = storage.save_file(file_obj, folder="uploads")
         asset.file_url = saved["file_url"]
         asset.file_size = saved["file_size"]
         asset.mime_type = getattr(file_obj, "content_type", "") or asset.mime_type
@@ -392,3 +468,63 @@ def serve_media_range(request, path):
     resp["Content-Length"] = str(file_size)
     resp["Accept-Ranges"] = "bytes"
     return resp
+
+
+class RefreshSignedMediaUrlView(views.APIView):
+    """Issues a fresh signed URL after verifying enrollment, preview, ownership, or admin role."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        from courses.models import Course, CourseResource, Enrollment, Lesson
+
+        lesson_id = request.data.get("lesson_id")
+        resource_id = request.data.get("resource_id")
+        course_id = request.data.get("course_id")
+        storage = get_storage_service()
+        user = request.user
+        is_admin = bool(user and user.is_authenticated and user.role == User.ROLE_SUPER_ADMIN)
+
+        if lesson_id:
+            lesson = Lesson.objects.select_related("section__course").filter(id=lesson_id).first()
+            if not lesson:
+                return Response({"detail": "Lesson not found."}, status=status.HTTP_404_NOT_FOUND)
+            course = lesson.section.course
+            has_access = lesson.is_free_preview or is_admin
+            if not has_access and user and user.is_authenticated:
+                has_access = Enrollment.objects.filter(
+                    user=user, course=course, status__in=["active", "completed", "archived"]
+                ).exists()
+            if not has_access:
+                return Response({"detail": "Authorization required to access lesson media."}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"url": storage.resolve_access_url(lesson.video_url or course.preview_video_url)})
+
+        if resource_id:
+            res = CourseResource.objects.select_related("course").filter(id=resource_id).first()
+            if not res:
+                return Response({"detail": "Resource not found."}, status=status.HTTP_404_NOT_FOUND)
+            has_access = is_admin
+            if not has_access and user and user.is_authenticated:
+                has_access = Enrollment.objects.filter(
+                    user=user, course=res.course, status__in=["active", "completed", "archived"]
+                ).exists()
+            if not has_access:
+                return Response({"detail": "Enrollment required to access course resources."}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"url": storage.resolve_access_url(res.file_url)})
+
+        if course_id:
+            course = Course.objects.filter(id=course_id, status="published").first()
+            if not course and not is_admin:
+                return Response({"detail": "Course not found."}, status=status.HTTP_404_NOT_FOUND)
+            target = course or Course.objects.filter(id=course_id).first()
+            return Response({"url": storage.resolve_access_url(target.preview_video_url)})
+
+        if not (user and user.is_authenticated):
+            return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        raw_url = (request.data.get("url") or "").strip()
+        if not raw_url:
+            return Response({"detail": "Provide lesson_id, resource_id, or url."}, status=status.HTTP_400_BAD_REQUEST)
+        if is_admin or raw_url == user.avatar_url:
+            return Response({"url": storage.resolve_access_url(raw_url)})
+        return Response({"detail": "Not authorized to refresh this media reference."}, status=status.HTTP_403_FORBIDDEN)

@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from services.storage import get_storage_service
 from users.models import User
 
 
@@ -29,6 +30,12 @@ class UserSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "role", "is_email_verified", "created_at"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if data.get("avatar_url"):
+            data["avatar_url"] = get_storage_service().resolve_access_url(data["avatar_url"])
+        return data
 
 
 class RegisterSerializer(serializers.ModelSerializer):

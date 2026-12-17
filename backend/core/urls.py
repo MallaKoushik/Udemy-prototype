@@ -8,6 +8,7 @@ from core.views import (
     NewsletterSubscribeView,
     NotificationViewSet,
     PublicSettingsView,
+    RefreshSignedMediaUrlView,
     SupportTicketViewSet,
 )
 
@@ -22,5 +23,6 @@ urlpatterns = [
     path("public/settings/", PublicSettingsView.as_view(), name="public-settings"),
     path("public/newsletter/", NewsletterSubscribeView.as_view(), name="public-newsletter"),
     path("admin/settings/", AdminSettingsView.as_view(), name="admin-settings"),
+    path("media/refresh-url/", RefreshSignedMediaUrlView.as_view(), name="refresh-media-url"),
     path("", include(router.urls)),
 ]

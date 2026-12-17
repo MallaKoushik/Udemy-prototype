@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from services.storage import get_storage_service
 from core.models import (
     AuditLog,
     FAQ,
@@ -31,6 +32,7 @@ class NewsletterSubscriberSerializer(serializers.ModelSerializer):
 
 class MediaAssetSerializer(serializers.ModelSerializer):
     uploaded_by_name = serializers.CharField(source="uploaded_by.full_name", read_only=True, default="System")
+    access_url = serializers.SerializerMethodField()
 
     class Meta:
         model = MediaAsset
@@ -38,6 +40,7 @@ class MediaAssetSerializer(serializers.ModelSerializer):
             "id",
             "title",
             "file_url",
+            "access_url",
             "file_type",
             "mime_type",
             "file_size",
@@ -47,6 +50,9 @@ class MediaAssetSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "uploaded_by", "created_at"]
+
+    def get_access_url(self, obj):
+        return get_storage_service().resolve_access_url(obj.file_url)
 
 
 class NotificationSerializer(serializers.ModelSerializer):

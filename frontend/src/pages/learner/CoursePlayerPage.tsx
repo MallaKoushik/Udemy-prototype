@@ -17,7 +17,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { api, getErrorMessage, resolveMediaUrl } from "@/lib/api";
+import { api, getErrorMessage, refreshSignedMediaUrl, resolveMediaUrl } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { usePlatform } from "@/context/PlatformContext";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -47,6 +47,7 @@ export const CoursePlayerPage: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
+  const [refreshedVideoUrls, setRefreshedVideoUrls] = useState<Record<number, string>>({});
   const [activeTab, setActiveTab] = useState<"overview" | "notes" | "resources" | "assessments" | "announcements">("overview");
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -277,9 +278,20 @@ export const CoursePlayerPage: React.FC = () => {
                   <div className="relative rounded-[10px] overflow-hidden bg-black border border-white/10">
                     <video
                       ref={videoRef}
-                      src={resolveMediaUrl(activeLesson.video_url || course.preview_video_url)}
+                      src={resolveMediaUrl((activeLesson && refreshedVideoUrls[activeLesson.id]) || activeLesson.video_url || course.preview_video_url)}
                       onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime || 0)}
                       onLoadedMetadata={() => setDuration(videoRef.current?.duration || 12)}
+                      onError={async () => {
+                        if (!activeLesson || refreshedVideoUrls[activeLesson.id]) return;
+                        try {
+                          const fresh = await refreshSignedMediaUrl({ lesson_id: activeLesson.id });
+                          if (fresh) {
+                            setRefreshedVideoUrls((p) => ({ ...p, [activeLesson.id]: fresh }));
+                          }
+                        } catch {
+                          // Leave existing source untouched if refresh fails
+                        }
+                      }}
                       onEnded={() => {
                         setIsPlaying(false);
                         if (activeLesson) syncProgress(activeLesson.id, duration, 5, true);

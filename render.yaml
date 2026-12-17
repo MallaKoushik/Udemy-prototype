@@ -1,9 +1,3 @@
-databases:
-  - name: folio-lms-db
-    databaseName: folio_lms
-    user: folio_lms_user
-    plan: free
-
 services:
   - type: web
     name: folio-lms-api
@@ -11,7 +5,7 @@ services:
     plan: free
     rootDir: backend
     buildCommand: bash build.sh
-    startCommand: gunicorn lms_backend.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120
+    startCommand: gunicorn lms_backend.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120
     healthCheckPath: /api/health/
     envVars:
       - key: PYTHON_VERSION
@@ -22,55 +16,37 @@ services:
         value: "False"
       - key: DJANGO_SECRET_KEY
         generateValue: true
-      - key: DATABASE_URL
-        fromDatabase:
-          name: folio-lms-db
-          property: connectionString
       - key: DJANGO_ALLOWED_HOSTS
         value: ".onrender.com"
       - key: DJANGO_CORS_ALLOWED_ORIGINS
-        value: "https://folio-lms-web.onrender.com"
+        sync: false
       - key: DJANGO_CSRF_TRUSTED_ORIGINS
-        value: "https://folio-lms-web.onrender.com"
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_CONNECT_TIMEOUT
+        value: "10"
+      - key: DB_CONN_MAX_AGE
+        value: "60"
+      - key: DB_DISABLE_SERVER_SIDE_CURSORS
+        value: "True"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: STORAGE_PROVIDER
+        value: "supabase"
+      - key: SUPABASE_SIGNED_URL_EXPIRY
+        value: "3600"
+      - key: SUPABASE_MAX_UPLOAD_MB
+        value: "50"
+      - key: PAYMENT_GATEWAY_PROVIDER
+        value: "simulated"
+      - key: TASK_QUEUE_PROVIDER
+        value: "local_sync"
       - key: DJANGO_SUPERUSER_EMAIL
         sync: false
       - key: DJANGO_SUPERUSER_PASSWORD
         sync: false
       - key: DJANGO_SUPERUSER_NAME
         value: "Studio Admin"
-      - key: PAYMENT_GATEWAY_PROVIDER
-        value: "simulated"
-      - key: TASK_QUEUE_PROVIDER
-        value: "local_sync"
-      - key: STORAGE_PROVIDER
-        value: "s3"
-      - key: AWS_S3_PRESIGN_URLS
-        value: "True"
-      - key: AWS_S3_PRESIGN_EXPIRY
-        value: "3600"
-      - key: AWS_STORAGE_BUCKET_NAME
-        sync: false
-      - key: AWS_S3_REGION_NAME
-        value: "us-east-1"
-      - key: AWS_S3_ENDPOINT_URL
-        sync: false
-      - key: AWS_ACCESS_KEY_ID
-        sync: false
-      - key: AWS_SECRET_ACCESS_KEY
-        sync: false
-      - key: CLOUDFRONT_DOMAIN
-        sync: false
-
-  - type: web
-    name: folio-lms-web
-    runtime: static
-    rootDir: frontend
-    buildCommand: npm ci && npm run build
-    staticPublishPath: dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-    envVars:
-      - key: VITE_API_BASE_URL
-        value: "https://folio-lms-api.onrender.com/api"

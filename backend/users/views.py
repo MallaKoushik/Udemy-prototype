@@ -11,7 +11,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.permissions import IsSuperAdmin
 from core.utils import create_notification, record_audit_log
-from services.storage import get_storage_service
+from services.storage import StorageBackendError, StorageValidationError, get_storage_service
 from users.models import User
 from users.serializers import RegisterSerializer, UserSerializer
 
@@ -183,10 +183,15 @@ class AvatarUploadView(views.APIView):
         if not file_obj:
             return Response({"detail": "No image file provided."}, status=status.HTTP_400_BAD_REQUEST)
         storage = get_storage_service()
-        saved = storage.save_file(file_obj, folder="avatars")
+        try:
+            saved = storage.save_file(file_obj, folder="avatars")
+        except StorageValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except StorageBackendError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         request.user.avatar_url = saved["file_url"]
         request.user.save(update_fields=["avatar_url"])
-        return Response({"avatar_url": saved["file_url"], "user": UserSerializer(request.user).data})
+        return Response({"avatar_url": storage.resolve_access_url(saved["file_url"]), "user": UserSerializer(request.user).data})
 
 
 class ChangePasswordView(views.APIView):

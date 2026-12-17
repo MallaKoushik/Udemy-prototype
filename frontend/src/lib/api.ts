@@ -73,6 +73,82 @@ api.interceptors.response.use(
   }
 );
 
+export async function refreshSignedMediaUrl(params: {
+  lesson_id?: number;
+  resource_id?: number;
+  course_id?: number;
+  url?: string;
+}): Promise<string> {
+  const res = await api.post("/media/refresh-url/", params);
+  return res.data.url || "";
+}
+
+export async function uploadMediaAsset(
+  file: File,
+  options?: {
+    fileType?: "video" | "image" | "pdf" | "document";
+    folder?: string;
+    onProgress?: (pct: number) => void;
+  }
+) {
+  const mime = file.type || "";
+  const inferredType =
+    options?.fileType ||
+    (mime.startsWith("video/")
+      ? "video"
+      : mime.startsWith("image/")
+      ? "image"
+      : mime === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
+      ? "pdf"
+      : "document");
+
+  // Try signed direct upload first (used when STORAGE_PROVIDER=supabase so large videos bypass Django server)
+  const initRes = await api.post("/admin/media/direct-upload-init/", {
+    filename: file.name,
+    file_type: inferredType,
+    folder: options?.folder,
+    content_type: mime,
+    file_size: file.size,
+  });
+
+  if (initRes.data?.is_direct && initRes.data?.upload_url) {
+    await axios.put(initRes.data.upload_url, file, {
+      headers: {
+        "Content-Type": initRes.data.content_type || mime || "application/octet-stream",
+      },
+      onUploadProgress: (ev) => {
+        if (ev.total && options?.onProgress) {
+          options.onProgress(Math.round((ev.loaded / ev.total) * 100));
+        }
+      },
+    });
+    const completeRes = await api.post("/admin/media/direct-upload-complete/", {
+      title: file.name,
+      file_url: initRes.data.file_url,
+      file_type: inferredType,
+      mime_type: initRes.data.content_type || mime,
+      file_size: file.size,
+    });
+    return completeRes.data;
+  }
+
+  // Standard multipart upload through Django (local development fallback)
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("file_type", inferredType);
+  fd.append("title", file.name);
+  if (options?.folder) fd.append("folder", options.folder);
+  const res = await api.post("/admin/media/", fd, {
+    headers: { "Content-Type": "multipart/form-data" },
+    onUploadProgress: (ev) => {
+      if (ev.total && options?.onProgress) {
+        options.onProgress(Math.round((ev.loaded / ev.total) * 100));
+      }
+    },
+  });
+  return res.data;
+}
+
 export function getErrorMessage(err: unknown, fallback = "Something went wrong."): string {
   if (axios.isAxiosError(err)) {
     const data = err.response?.data;
